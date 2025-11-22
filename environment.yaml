@@ -1,0 +1,6 @@
+# python3.11
+# pip install genanki gTTS tqdm
+# pip install edge-tts
+
+
+# python build_german_deck.py /Users/kemalinecik/Downloads/_German/liste.csv -o /Users/kemalinecik/Downloads/_German/german_vocab.apkg --deck-name "Vokabeln A2.1" --media-dir /Users/kemalinecik/Downloads/_German/media
