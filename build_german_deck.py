@@ -31,9 +31,16 @@ from typing import Dict, List, Optional, Tuple
 
 import asyncio
 
-import genanki
 import edge_tts
+import genanki
 from tqdm import tqdm
+
+
+# Known deck names mapped to their fixed model IDs
+KNOWN_MODEL_IDS: Dict[str, int] = {
+    "Vokabeln A2.1": 1607392399,
+}
+
 
 # ---------- Configuration ----------
 
@@ -96,6 +103,19 @@ ALLOWED_POS_CODES_DISPLAY = ", ".join(ALLOWED_POS_CODES)
 
 
 # ---------- Utility functions ----------
+
+def resolve_model_id(deck_name: str) -> int:
+    """
+    Determine a stable model ID from the deck name.
+    Known deck names keep their fixed IDs to avoid model duplication inside Anki.
+    For any other deck name, derive a positive 31-bit ID from a CRC32 hash.
+    """
+    name = (deck_name or "").strip()
+    if name in KNOWN_MODEL_IDS:
+        return KNOWN_MODEL_IDS[name]
+    else:
+        raise ValueError("This is not known model ID. Change the code.")
+
 
 def normalize_cell(value: Optional[str]) -> str:
     return (value or "").strip()
@@ -225,42 +245,49 @@ def _rule_pos_and_gender(rows: List[dict]) -> List[str]:
     return errors
 
 
-def _rule_no_duplicates(rows: List[dict]) -> List[str]:
+def _rule_no_duplicate_numbers(rows: List[dict]) -> List[str]:
     errors: List[str] = []
     nummer_rows: Dict[str, List[int]] = {}
-    wort_rows: Dict[str, List[int]] = {}
-    wort_display: Dict[str, str] = {}
 
     for idx, row in enumerate(rows, start=1):
         nummer = clean_placeholder(row.get("#"))
-        wort = clean_placeholder(row.get("Wort"))
-
         if nummer:
             nummer_rows.setdefault(nummer, []).append(idx)
-        if wort:
-            key = wort.lower()
-            wort_rows.setdefault(key, []).append(idx)
-            wort_display.setdefault(key, wort)
 
     for nummer, idxs in nummer_rows.items():
         if len(idxs) > 1:
             errors.append(f"Doppelte Nummer '{nummer}' in Zeilen {', '.join(map(str, idxs))}.")
 
+    return errors
+
+
+def find_duplicate_word_warnings(rows: List[dict]) -> List[str]:
+    warnings: List[str] = []
+    wort_rows: Dict[str, List[int]] = {}
+    wort_display: Dict[str, str] = {}
+
+    for idx, row in enumerate(rows, start=1):
+        wort = clean_placeholder(row.get("Wort"))
+        if wort:
+            key = wort.lower()
+            wort_rows.setdefault(key, []).append(idx)
+            wort_display.setdefault(key, wort)
+
     for wort_key, idxs in wort_rows.items():
         if len(idxs) > 1:
             wort_for_message = wort_display.get(wort_key, wort_key)
-            errors.append(f"Doppeltes Wort '{wort_for_message}' in Zeilen {', '.join(map(str, idxs))}.")
-    return errors
+            warnings.append(f"Doppeltes Wort '{wort_for_message}' in Zeilen {', '.join(map(str, idxs))}.")
+    return warnings
 
 
 VALIDATION_RULES = [
     _rule_all_fields_filled,
     _rule_pos_and_gender,
-    _rule_no_duplicates,
+    _rule_no_duplicate_numbers,
 ]
 
 
-def validate_rows(rows: List[dict], fieldnames: Optional[List[str]]) -> None:
+def validate_rows(rows: List[dict], fieldnames: Optional[List[str]]) -> List[str]:
     missing_columns = [col for col in EXPECTED_COLUMNS if col not in (fieldnames or [])]
     if missing_columns:
         raise ValueError(_format_validation_errors([f"Fehlende Spalten: {', '.join(missing_columns)}"]))
@@ -271,6 +298,7 @@ def validate_rows(rows: List[dict], fieldnames: Optional[List[str]]) -> None:
 
     if errors:
         raise ValueError(_format_validation_errors(errors))
+    return find_duplicate_word_warnings(rows)
 
 
 def load_csv(csv_path: str) -> Tuple[List[dict], List[str]]:
@@ -304,8 +332,7 @@ def tts_to_file(text: str, path: str, voice: str = TTS_VOICE) -> bool:
 
 # ---------- Anki model ----------
 
-def build_model() -> genanki.Model:
-    model_id = 1607392399 
+def build_model(model_id: int) -> genanki.Model:
 
     css = """
 /* VARIABLES - AUTOMATIC DARK/LIGHT THEME */
@@ -673,11 +700,24 @@ def create_deck_from_csv(
     rows, fieldnames = load_csv(csv_path)
 
     try:
-        validate_rows(rows, fieldnames)
+        duplicate_word_warnings = validate_rows(rows, fieldnames)
     except ValueError as e:
         raise SystemExit(f"ERROR: {e}")
 
-    model = build_model()
+    if duplicate_word_warnings:
+        print("WARNUNG: Doppelte Wörter gefunden:")
+        for warning in duplicate_word_warnings:
+            print(f" - {warning}")
+        try:
+            proceed = input("Trotz doppelter Wörter fortfahren? [y/N]: ").strip().lower()
+        except EOFError:
+            proceed = ""
+        if proceed not in ("y", "yes"):
+            raise SystemExit("Abgebrochen wegen doppelter Wörter.")
+
+    model_id = resolve_model_id(deck_name)
+    print(f"Using model ID {model_id} for deck '{deck_name}'.")
+    model = build_model(model_id)
     deck = genanki.Deck(deck_id, deck_name)
     media_files: List[str] = []
 

@@ -3,4 +3,5 @@
 # pip install edge-tts
 
 
-# python build_german_deck.py /Users/kemalinecik/Downloads/_German/liste.csv -o /Users/kemalinecik/Downloads/_German/german_vocab.apkg --deck-name "Vokabeln A2.1" --media-dir /Users/kemalinecik/Downloads/_German/media
+# change --deck-name "Vokabeln A2.1"
+# python build_german_deck.py /Users/kemalinecik/Documents/Personal/German/20251124/liste.csv -o /Users/kemalinecik/Documents/Personal/German/german_a2_1.apkg --deck-name "Vokabeln A2.1" --media-dir /Users/kemalinecik/Documents/Personal/German/media
